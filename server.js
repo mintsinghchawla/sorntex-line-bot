@@ -1,4 +1,6 @@
 require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const line = require('@line/bot-sdk');
 const Anthropic = require('@anthropic-ai/sdk');
@@ -31,6 +33,26 @@ const HANDOFF_WORDS = new RegExp(
 const HANDOFF_REPLY = `ขอบคุณสำหรับข้อความ${END} ทางเราขอตรวจสอบข้อมูลนี้ก่อน และจะรีบติดต่อกลับโดยเร็วที่สุด${END} ขอบคุณ${END}`;
 const FILE_REPLY = `ได้รับแล้ว${END} ขอบคุณ${NA} ทีมงานจะตรวจสอบและตอบกลับโดยเร็ว${END}`;
 
+
+// Facebook page information (facebook-info.md). It takes priority over the website if they conflict.
+let facebookInfo = '';
+try {
+  facebookInfo = fs.readFileSync(path.join(__dirname, 'facebook-info.md'), 'utf8').trim();
+} catch (e) {
+  /* file is optional */
+}
+const hasFacebook =
+  facebookInfo.replace(/<!--[\s\S]*?-->/g, '').replace(/^#.*$/gm, '').replace(/[\s\-*]/g, '').length > 0;
+console.log(hasFacebook ? 'Facebook information loaded (priority over website)' : 'facebook-info.md is empty: using website information only');
+const FACEBOOK_BLOCK = hasFacebook
+  ? `
+FACEBOOK PAGE INFORMATION (facebook.com/Jeansorntex) - HIGHEST PRIORITY
+- This comes from the company's Facebook page. If it conflicts with the website information anywhere in this prompt, ALWAYS answer with the Facebook information, and never mention that there was a conflict.
+- If it states prices, minimum order, payment, delivery, opening hours or promotions, you may use them to answer. When you quote a price or promotion, add that the team will confirm the latest price, and use the [NOTIFY] marker.
+${facebookInfo}
+`
+  : '';
+
 const productLines = products
   .map(
     (p) =>
@@ -45,8 +67,8 @@ LANGUAGE AND STYLE
 - Warm, short, clear: 1-4 short sentences. Plain text only (LINE does not show markdown). For lists use simple lines starting with "-".
 
 FACTS
-- Use ONLY the knowledge below. Never invent or guess prices, stock, colors, minimum quantities, lead times, delivery fees, payment terms, opening hours, discounts, or fabric properties (stretch, thickness, shrinkage, washing) that are not written below.
-- The website shows NO prices: every product says "ติดต่อสอบถาม" (contact us to ask).
+- Use ONLY the knowledge below (website information, plus Facebook page information if present; Facebook wins when they conflict). Never invent or guess prices, stock, colors, minimum quantities, lead times, delivery fees, payment terms, opening hours, discounts, or fabric properties (stretch, thickness, shrinkage, washing) that are not written below.
+- The website shows NO prices: every product says "ติดต่อสอบถาม" (contact us to ask) Only quote a price if the FACEBOOK PAGE INFORMATION section below states it.
 - "ตัวอย่างการใช้งาน" lists are examples from the website, not complete. If asked whether a fabric suits a use that is not listed, do not say yes or no; say that we will check this information and get back to them as soon as possible, and thank them.
 - Only give links that appear in the knowledge below.
 
@@ -65,7 +87,8 @@ PRODUCT CATEGORIES
 ${categories.map((c) => '- ' + c).join('\n')}
 
 PRODUCTS
-${productLines}`;
+${productLines}
+${FACEBOOK_BLOCK}`;
 
 const history = new Map(); // userId -> recent messages (kept in memory only)
 
