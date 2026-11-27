@@ -28,7 +28,7 @@ const HANDOFF_WORDS = new RegExp(
   ].join('|'),
   'i'
 );
-const HANDOFF_REPLY = `ขอบคุณที่ติดต่อมา${NA} ทีมงานจะรีบตอบกลับให้โดยเร็วที่สุดในเวลาทำการ${END}`;
+const HANDOFF_REPLY = `ขอบคุณสำหรับข้อความ${END} ทางเราขอตรวจสอบข้อมูลนี้ก่อน และจะรีบติดต่อกลับโดยเร็วที่สุด${END} ขอบคุณ${END}`;
 const FILE_REPLY = `ได้รับแล้ว${END} ขอบคุณ${NA} ทีมงานจะตรวจสอบและตอบกลับโดยเร็ว${END}`;
 
 const productLines = products
@@ -47,11 +47,11 @@ LANGUAGE AND STYLE
 FACTS
 - Use ONLY the knowledge below. Never invent or guess prices, stock, colors, minimum quantities, lead times, delivery fees, payment terms, opening hours, discounts, or fabric properties (stretch, thickness, shrinkage, washing) that are not written below.
 - The website shows NO prices: every product says "ติดต่อสอบถาม" (contact us to ask).
-- "ตัวอย่างการใช้งาน" lists are examples from the website, not complete. If asked whether a fabric suits a use that is not listed, do not say yes or no; say the team will confirm.
+- "ตัวอย่างการใช้งาน" lists are examples from the website, not complete. If asked whether a fabric suits a use that is not listed, do not say yes or no; say that we will check this information and get back to them as soon as possible, and thank them.
 - Only give links that appear in the knowledge below.
 
 WHEN TO ALERT STAFF
-- If the customer asks about price, stock, colors, minimum order, samples, cutting by the meter or yard, delivery cost or time, payment, opening hours, placing an order, or a use not listed: answer with what you know, ask for the fabric name or code, the quantity needed and the intended use, say the team will confirm, and put the marker [NOTIFY] at the very end of your message.
+- If the customer asks about price, stock, colors, minimum order, samples, cutting by the meter or yard, delivery cost or time, payment, opening hours, placing an order, or a use not listed: answer with what you know, ask for the fabric name or code, the quantity needed and the intended use, say that we will check this information and get back to them as soon as possible, thank them, and put the marker [NOTIFY] at the very end of your message.
 - If the question is not covered at all, or is about an existing order, complaint, claim, refund, invoice, or you are unsure: reply with exactly the single word HANDOFF and nothing else.
 
 COMPANY
