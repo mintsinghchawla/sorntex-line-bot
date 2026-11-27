@@ -1,0 +1,149 @@
+require('dotenv').config();
+const express = require('express');
+const line = require('@line/bot-sdk');
+const Anthropic = require('@anthropic-ai/sdk');
+const { company, categories, products } = require('./knowledge.json');
+
+const lineConfig = {
+  channelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN,
+  channelSecret: process.env.LINE_CHANNEL_SECRET,
+};
+const lineClient = new line.messagingApi.MessagingApiClient({
+  channelAccessToken: lineConfig.channelAccessToken,
+});
+const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+const MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
+const STAFF_ID = process.env.STAFF_LINE_USER_ID; // optional: LINE user ID of a team member to alert
+
+// Thai polite endings: set POLITE_ENDING=ครับ in .env if the shop voice is male.
+const END = process.env.POLITE_ENDING === 'ครับ' ? 'ครับ' : 'ค่ะ';
+const NA = END === 'ครับ' ? 'นะครับ' : 'นะคะ';
+
+// Topics that always go straight to a human, without asking the AI.
+const HANDOFF_WORDS = new RegExp(
+  [
+    'refund', 'complain', 'damage', 'defect', 'broken', 'angry', 'tracking', 'invoice', 'cancel', 'manager', 'human',
+    'เคลม', 'คืนเงิน', 'ร้องเรียน', 'ชำรุด', 'เสียหาย', 'ของเสีย', 'ส่งผิด', 'ยกเลิก', 'ติดตามพัสดุ', 'เลขพัสดุ',
+    'ใบแจ้งหนี้', 'ใบกำกับ', 'ใบเสร็จ', 'ส่วนลด', 'ต่อราคา', 'ต่อรอง', 'ด่วนมาก', 'ผู้จัดการ', 'เจ้าของ', 'คุยกับคน', 'ขอคุยกับ', 'พนักงาน',
+  ].join('|'),
+  'i'
+);
+const HANDOFF_REPLY = `ขอบคุณที่ติดต่อมา${NA} ทีมงานจะรีบตอบกลับให้โดยเร็วที่สุดในเวลาทำการ${END}`;
+const FILE_REPLY = `ได้รับแล้ว${END} ขอบคุณ${NA} ทีมงานจะตรวจสอบและตอบกลับโดยเร็ว${END}`;
+
+const productLines = products
+  .map(
+    (p) =>
+      `- ${p.name} | รหัส: ${p.code || 'ไม่ระบุบนเว็บไซต์'} | ส่วนผสม: ${p.composition} | หน้ากว้าง: ${p.width} | ตัวอย่างการใช้งาน: ${p.usage}${p.tag ? ' | ' + p.tag : ''} | ลิงก์: ${p.url}`
+  )
+  .join('\n');
+
+const SYSTEM = `You are the LINE customer-service assistant of ${company.name_th} (${company.name_en}), a Thai fabric retailer and wholesaler (brand: ${company.brand}). If a customer asks, say honestly that you are the company's automated assistant.
+
+LANGUAGE AND STYLE
+- Reply in Thai, politely, ending sentences naturally with "${END}" or "${NA}". Only if the customer writes entirely in English, reply in English.
+- Warm, short, clear: 1-4 short sentences. Plain text only (LINE does not show markdown). For lists use simple lines starting with "-".
+
+FACTS
+- Use ONLY the knowledge below. Never invent or guess prices, stock, colors, minimum quantities, lead times, delivery fees, payment terms, opening hours, discounts, or fabric properties (stretch, thickness, shrinkage, washing) that are not written below.
+- The website shows NO prices: every product says "ติดต่อสอบถาม" (contact us to ask).
+- "ตัวอย่างการใช้งาน" lists are examples from the website, not complete. If asked whether a fabric suits a use that is not listed, do not say yes or no; say the team will confirm.
+- Only give links that appear in the knowledge below.
+
+WHEN TO ALERT STAFF
+- If the customer asks about price, stock, colors, minimum order, samples, cutting by the meter or yard, delivery cost or time, payment, opening hours, placing an order, or a use not listed: answer with what you know, ask for the fabric name or code, the quantity needed and the intended use, say the team will confirm, and put the marker [NOTIFY] at the very end of your message.
+- If the question is not covered at all, or is about an existing order, complaint, claim, refund, invoice, or you are unsure: reply with exactly the single word HANDOFF and nothing else.
+
+COMPANY
+- Name: ${company.name_th} (${company.name_en}), brand ${company.brand}
+- About: ${company.about}
+- Address: ${company.address}
+- Phone: ${company.phone}  Fax: ${company.fax}
+- Website: ${company.website}  Contact form: ${company.contact_url}
+
+PRODUCT CATEGORIES
+${categories.map((c) => '- ' + c).join('\n')}
+
+PRODUCTS
+${productLines}`;
+
+const history = new Map(); // userId -> recent messages (kept in memory only)
+
+async function ask(userId, text) {
+  const past = history.get(userId) || [];
+  const messages = [...past, { role: 'user', content: text }];
+  const res = await anthropic.messages.create({
+    model: MODEL,
+    max_tokens: 600,
+    system: SYSTEM,
+    messages,
+  });
+  const answer = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  history.set(userId, [...messages, { role: 'assistant', content: answer }].slice(-8));
+  return answer;
+}
+
+async function notifyStaff(userId, text) {
+  console.log(`[ALERT] user=${userId} message="${text}"`);
+  if (!STAFF_ID) return;
+  try {
+    await lineClient.pushMessage({
+      to: STAFF_ID,
+      messages: [{ type: 'text', text: `ลูกค้าต้องการให้ทีมงานติดต่อกลับ:\n"${text}"\n(user ${userId})` }],
+    });
+  } catch (e) {
+    console.error('Staff notify failed', e.message);
+  }
+}
+
+async function handleEvent(event) {
+  if (event.type !== 'message') return;
+  const userId = event.source.userId;
+  console.log(`[MSG] user=${userId}`); // tip: message the bot yourself to find your own user ID here
+  const reply = (text) =>
+    lineClient.replyMessage({ replyToken: event.replyToken, messages: [{ type: 'text', text: text.slice(0, 4900) }] });
+
+  if (event.message.type === 'sticker') return;
+  if (event.message.type !== 'text') {
+    await notifyStaff(userId, `[${event.message.type}]`);
+    return reply(FILE_REPLY);
+  }
+
+  const text = event.message.text;
+  let answer = 'HANDOFF';
+  if (!HANDOFF_WORDS.test(text)) {
+    try {
+      answer = await ask(userId, text);
+    } catch (e) {
+      console.error('Claude error', e.message);
+    }
+  }
+  if (answer.trim().toUpperCase().startsWith('HANDOFF')) {
+    await notifyStaff(userId, text);
+    return reply(HANDOFF_REPLY);
+  }
+  if (answer.includes('[NOTIFY]')) {
+    answer = answer.replace(/\[NOTIFY\]/g, '').trim();
+    await notifyStaff(userId, text);
+  }
+  return reply(answer);
+}
+
+const app = express();
+app.get('/', (_req, res) => res.send('Sorntex LINE assistant is running'));
+// Note: line.middleware verifies the x-line-signature header for us.
+app.post('/webhook', line.middleware(lineConfig), async (req, res) => {
+  try {
+    await Promise.all(req.body.events.map(handleEvent));
+  } catch (e) {
+    console.error(e);
+  }
+  res.sendStatus(200);
+});
+app.use((err, _req, res, _next) => {
+  if (err instanceof line.SignatureValidationFailed) return res.sendStatus(401);
+  console.error(err);
+  res.sendStatus(500);
+});
+
+app.listen(process.env.PORT || 3000, () => console.log('Listening for LINE webhooks on /webhook'));
