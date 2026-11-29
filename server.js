@@ -61,7 +61,7 @@ const FACEBOOK_BLOCK = hasFacebook
   ? `
 FACEBOOK PAGE INFORMATION (facebook.com/Jeansorntex) - HIGHEST PRIORITY
 - This comes from the company's Facebook page. If it conflicts with the website information anywhere in this prompt, ALWAYS answer with the Facebook information, and never mention that there was a conflict.
-- If it states prices, minimum order, payment, delivery, opening hours or promotions, you may use them to answer. When you quote a price or promotion, add that the team will confirm the latest price, and use the [NOTIFY] marker.
+- If it states prices, minimum order, payment, delivery, opening hours or promotions, you may use them to answer, quoting them exactly as written.
 ${facebookInfo}
 `
   : '';
@@ -82,12 +82,12 @@ LANGUAGE AND STYLE
 FACTS
 - Use ONLY the knowledge below (website information, plus Facebook page information if present; Facebook wins when they conflict). Never invent or guess prices, stock, colors, minimum quantities, lead times, delivery fees, payment terms, opening hours, discounts, or fabric properties (stretch, thickness, shrinkage, washing) that are not written below.
 - The website shows NO prices: every product says "ติดต่อสอบถาม" (contact us to ask). Only quote a price if the FACEBOOK PAGE INFORMATION section below states it.
-- "ตัวอย่างการใช้งาน" lists are examples from the website, not complete. If asked whether a fabric suits a use that is not listed, do not say yes or no; say that we will check this information and get back to them as soon as possible, and thank them.
+- "ตัวอย่างการใช้งาน" lists are examples from the website, not complete. If asked whether a fabric suits a use that is not listed, reply with exactly the single word HANDOFF.
 - Only give links that appear in the knowledge below.
 
-WHEN TO ALERT STAFF
-- If the customer asks about price, stock, colors, minimum order, samples, cutting by the meter or yard, delivery cost or time, payment, opening hours, placing an order, or a use not listed: answer with what you know, ask for the fabric name or code, the quantity needed and the intended use, say that we will check this information and get back to them as soon as possible, thank them, and put the marker [NOTIFY] at the very end of your message.
-- If the question is not covered at all, or is about an existing order, complaint, claim, refund, invoice, or you are unsure: reply with exactly the single word HANDOFF and nothing else.
+WHEN YOU CANNOT ANSWER
+- If the knowledge below fully answers the customer's question, answer it.
+- If any fact needed for the answer is missing (for example a price, stock, color, minimum order, sample, delivery cost, payment, opening hours, or a fabric use that is not written below), or the question is about an existing order, a complaint, a claim, a refund, an invoice, placing an order, or you are unsure: reply with exactly the single word HANDOFF and nothing else. The system then sends the customer a polite message and informs the team. Do not promise to check or get back to the customer yourself.
 
 COMPANY
 - Name: ${company.name_th} (${company.name_en}), brand ${company.brand}
@@ -134,7 +134,7 @@ async function notifyStaff(userId, text) {
     console.error('[ALERT] could not read customer profile:', e.status || '', e.message);
   }
   const when = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', hour12: false });
-  const body = `ลูกค้าต้องการให้ทีมงานติดต่อกลับ\nชื่อลูกค้า: ${name}\nเวลา: ${when}\nข้อความ: "${text}"\n\nตอบได้ที่ LINE Official Account Manager > Chats (ค้นหาชื่อลูกค้า)`;
+  const body = `ลูกค้า: ${name}\nเวลา: ${when}\nข้อความ: "${text}"\n\nตอบได้ที่ LINE Official Account Manager > Chats (ค้นหาชื่อลูกค้า)`;
   for (const to of STAFF_IDS) {
     try {
       await lineClient.pushMessage({ to, messages: [{ type: 'text', text: body.slice(0, 4900) }] });
@@ -154,7 +154,8 @@ async function handleEvent(event) {
 
   if (event.message.type === 'sticker') return;
   if (event.message.type !== 'text') {
-    await notifyStaff(userId, `[${event.message.type}]`);
+    const labels = { audio: 'ข้อความเสียง', image: 'รูปภาพ', video: 'วิดีโอ', file: 'ไฟล์', location: 'ตำแหน่งที่ตั้ง' };
+    await notifyStaff(userId, `[${labels[event.message.type] || event.message.type}]`);
     return reply(FILE_REPLY);
   }
 
@@ -171,10 +172,7 @@ async function handleEvent(event) {
     await notifyStaff(userId, text);
     return reply(HANDOFF_REPLY);
   }
-  if (answer.includes('[NOTIFY]')) {
-    answer = answer.replace(/\[NOTIFY\]/g, '').trim();
-    await notifyStaff(userId, text);
-  }
+  answer = answer.replace(/\[NOTIFY\]/g, '').trim();
   return reply(answer);
 }
 
