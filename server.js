@@ -125,12 +125,19 @@ async function notifyStaff(userId, text) {
     console.log('[ALERT] not sent: STAFF_LINE_USER_ID is not set');
     return;
   }
+  // Look up the customer's LINE display name so staff can find the chat easily.
+  let name = '(ไม่ทราบชื่อ)';
+  try {
+    const profile = await lineClient.getProfile(userId);
+    if (profile && profile.displayName) name = profile.displayName;
+  } catch (e) {
+    console.error('[ALERT] could not read customer profile:', e.status || '', e.message);
+  }
+  const when = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', hour12: false });
+  const body = `ลูกค้าต้องการให้ทีมงานติดต่อกลับ\nชื่อลูกค้า: ${name}\nเวลา: ${when}\nข้อความ: "${text}"\n\nตอบได้ที่ LINE Official Account Manager > Chats (ค้นหาชื่อลูกค้า)`;
   for (const to of STAFF_IDS) {
     try {
-      await lineClient.pushMessage({
-        to,
-        messages: [{ type: 'text', text: `ลูกค้าต้องการให้ทีมงานติดต่อกลับ:\n"${text}"\n(user ${userId})` }],
-      });
+      await lineClient.pushMessage({ to, messages: [{ type: 'text', text: body.slice(0, 4900) }] });
       console.log(`[ALERT] sent to staff ${to.slice(0, 4)}...`);
     } catch (e) {
       console.error('[ALERT] FAILED to send to staff:', e.status || '', e.message, typeof e.body === 'string' ? e.body : JSON.stringify(e.body || ''));
