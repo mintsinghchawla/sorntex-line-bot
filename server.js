@@ -15,7 +15,17 @@ const lineClient = new line.messagingApi.MessagingApiClient({
 });
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
-const STAFF_ID = process.env.STAFF_LINE_USER_ID; // optional: LINE user ID of a team member to alert
+
+// Optional: LINE user ID(s) of team members to alert. Separate several IDs with commas.
+const STAFF_IDS = (process.env.STAFF_LINE_USER_ID || '')
+  .split(',')
+  .map((x) => x.replace(/[\s"']/g, ''))
+  .filter(Boolean);
+console.log(
+  STAFF_IDS.length
+    ? `Staff alerts: ON (${STAFF_IDS.length} recipient(s); first ID starts with ${STAFF_IDS[0].slice(0, 4)}, length ${STAFF_IDS[0].length})`
+    : 'Staff alerts: OFF (STAFF_LINE_USER_ID is empty or missing)'
+);
 
 // Thai polite endings: set POLITE_ENDING=ครับ in .env if the shop voice is male.
 const END = process.env.POLITE_ENDING === 'ครับ' ? 'ครับ' : 'ค่ะ';
@@ -33,7 +43,6 @@ const HANDOFF_WORDS = new RegExp(
 const HANDOFF_REPLY = `ขอบคุณสำหรับข้อความ${END} ทางเราขอตรวจสอบข้อมูลนี้ก่อน และจะรีบติดต่อกลับโดยเร็วที่สุด${END} ขอบคุณ${END}`;
 const FILE_REPLY = `ได้รับแล้ว${END} ขอบคุณ${NA} ทีมงานจะตรวจสอบและตอบกลับโดยเร็ว${END}`;
 
-
 // Facebook page information (facebook-info.md). It takes priority over the website if they conflict.
 let facebookInfo = '';
 try {
@@ -43,7 +52,11 @@ try {
 }
 const hasFacebook =
   facebookInfo.replace(/<!--[\s\S]*?-->/g, '').replace(/^#.*$/gm, '').replace(/[\s\-*]/g, '').length > 0;
-console.log(hasFacebook ? 'Facebook information loaded (priority over website)' : 'facebook-info.md is empty: using website information only');
+console.log(
+  hasFacebook
+    ? 'Facebook information loaded (priority over website)'
+    : 'facebook-info.md is empty: using website information only'
+);
 const FACEBOOK_BLOCK = hasFacebook
   ? `
 FACEBOOK PAGE INFORMATION (facebook.com/Jeansorntex) - HIGHEST PRIORITY
@@ -56,7 +69,7 @@ ${facebookInfo}
 const productLines = products
   .map(
     (p) =>
-      `- ${p.name} | รหัส: ${p.code || 'ไม่ระบุบนเว็บไซต์'} | ส่วนผสม: ${p.composition} | หน้ากว้าง: ${p.width} | ตัวอย่างการใช้งาน: ${p.usage}${p.tag ? ' | ' + p.tag : ''} | ลิงก์: ${p.url}`
+      `- ${p.name} | รหัส: ${p.code || 'ไม่ระบุบนเว็บไซต์'} | ส่วนผสม: ${p.composition} | หน้ากว้าง: ${p.width} | ตัวอย่างการใช้งาน: ${p.usage}${p.tag ? ' | ' + p.tag : ''}${p.url ? ' | ลิงก์: ' + p.url : ''}`
   )
   .join('\n');
 
@@ -68,7 +81,7 @@ LANGUAGE AND STYLE
 
 FACTS
 - Use ONLY the knowledge below (website information, plus Facebook page information if present; Facebook wins when they conflict). Never invent or guess prices, stock, colors, minimum quantities, lead times, delivery fees, payment terms, opening hours, discounts, or fabric properties (stretch, thickness, shrinkage, washing) that are not written below.
-- The website shows NO prices: every product says "ติดต่อสอบถาม" (contact us to ask) Only quote a price if the FACEBOOK PAGE INFORMATION section below states it.
+- The website shows NO prices: every product says "ติดต่อสอบถาม" (contact us to ask). Only quote a price if the FACEBOOK PAGE INFORMATION section below states it.
 - "ตัวอย่างการใช้งาน" lists are examples from the website, not complete. If asked whether a fabric suits a use that is not listed, do not say yes or no; say that we will check this information and get back to them as soon as possible, and thank them.
 - Only give links that appear in the knowledge below.
 
@@ -108,14 +121,20 @@ async function ask(userId, text) {
 
 async function notifyStaff(userId, text) {
   console.log(`[ALERT] user=${userId} message="${text}"`);
-  if (!STAFF_ID) return;
-  try {
-    await lineClient.pushMessage({
-      to: STAFF_ID,
-      messages: [{ type: 'text', text: `ลูกค้าต้องการให้ทีมงานติดต่อกลับ:\n"${text}"\n(user ${userId})` }],
-    });
-  } catch (e) {
-    console.error('Staff notify failed', e.message);
+  if (!STAFF_IDS.length) {
+    console.log('[ALERT] not sent: STAFF_LINE_USER_ID is not set');
+    return;
+  }
+  for (const to of STAFF_IDS) {
+    try {
+      await lineClient.pushMessage({
+        to,
+        messages: [{ type: 'text', text: `ลูกค้าต้องการให้ทีมงานติดต่อกลับ:\n"${text}"\n(user ${userId})` }],
+      });
+      console.log(`[ALERT] sent to staff ${to.slice(0, 4)}...`);
+    } catch (e) {
+      console.error('[ALERT] FAILED to send to staff:', e.status || '', e.message, typeof e.body === 'string' ? e.body : JSON.stringify(e.body || ''));
+    }
   }
 }
 
